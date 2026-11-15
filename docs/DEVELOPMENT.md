@@ -27,7 +27,7 @@ scene_log/
 │   │   ├── main.py               앱 진입점. DB, 카메라, 스케줄러 기동과 라우터 등록
 │   │   ├── camera.py             캡처 루프, WebSocket 브로드캐스트, MotionSession
 │   │   ├── motion_detector.py    프레임 차분 기반 움직임 감지
-│   │   ├── recorder.py           세션 단위 녹화, 코덱 선택, FFmpeg remux
+│   │   ├── recorder.py           세션 단위 녹화, 코덱 선택, FFmpeg H.264 변환
 │   │   ├── preprocess.py         VLM 입력용 다운샘플
 │   │   ├── ai_describer.py       VLM 서버 호출과 로그 기록
 │   │   ├── database.py           SQLite 스키마, 마이그레이션, 쿼리, 임베딩 검색
@@ -110,7 +110,7 @@ FastAPI의 `lifespan` 컨텍스트에서 다음 순서로 기동한다.
 
 `CameraManager`는 모듈 수준 싱글턴이다. asyncio 태스크 하나가 캡처 루프를 돈다.
 
-**입력 소스.** `CAMERA_SOURCE` 환경변수가 있으면 그 파일이나 스트림을 열고, 없으면 0번 웹캠을 연다. 둘 다 실패하면 검은 화면에 시각을 그리는 데모 루프로 전환한다. 파일 입력은 원본 fps로 재생한다. 이렇게 해야 침묵 시간 계산이 영상 속 시간과 맞는다. 파일이 끝나면 처음으로 되감고 감지기의 이전 프레임을 초기화한다. 초기화하지 않으면 마지막 프레임과 첫 프레임의 차이가 움직임으로 잡힌다.
+**입력 소스.** `CAMERA_SOURCE` 환경변수가 있으면 그 파일이나 스트림을 열고, 없으면 0번 웹캠을 연다. 둘 다 실패하면 검은 화면에 시각을 그리는 데모 루프로 전환한다. 파일 입력은 원본 fps로 재생한다. 이렇게 해야 침묵 시간 계산이 영상 속 시간과 맞는다. 파일이 끝나면 처음으로 되감고 감지기의 이전 프레임을 초기화한다. 초기화하지 않으면 마지막 프레임과 첫 프레임의 차이가 움직임으로 잡힌다. `CAMERA_LOOP=0` 이면 되감지 않고 마지막 프레임을 계속 넣는다. 움직임이 없으므로 열려 있던 세션은 침묵 시간 뒤에 닫히고, 같은 영상의 로그가 반복해서 쌓이지 않는다.
 
 **블로킹 호출 분리.** `cv2.VideoCapture.read()`는 블로킹이므로 `loop.run_in_executor`로 스레드 풀에서 실행한다. 이벤트 루프는 WebSocket 전송과 REST 응답을 계속 처리한다.
 
@@ -128,12 +128,13 @@ FastAPI의 `lifespan` 컨텍스트에서 다음 순서로 기동한다.
 - 비활성 상태에서 움직임이 오면 활성으로 바꾸고 녹화를 시작한다.
 - 활성 상태에서 움직임이 오면 마지막 움직임 시각만 갱신한다.
 - 마지막 움직임 이후 `silence_sec`가 지나면 `_finalize()`를 호출한다.
+- 세션 시작 후 `max_session_sec`(기본 60초)가 지나면 침묵과 무관하게 `_finalize()`를 호출한다. 움직임이 이어지면 다음 프레임에서 새 세션이 시작된다. 사람이 계속 오가는 곳에서 세션이 끝나지 않아 로그가 생기지 않는 것을 막는다. 분할로 같은 초에 녹화가 다시 시작되면 파일명에 `-1`, `-2`를 붙인다.
 
 `_finalize()`는 로그 행을 먼저 만든 뒤 녹화를 끝낸다. 로그 행의 설명은 비워 두고, 녹화 파일이 완성되면 콜백에서 채운다. `recording_id`는 `stop_recording()`이 내부 상태를 지우기 전에 읽어야 하므로 호출 순서를 고정했다.
 
 **구독자 관리.** WebSocket 연결마다 크기 4의 `asyncio.Queue`를 하나씩 만든다. 큐가 가득 차면 그 프레임은 버린다. 느린 클라이언트 하나가 캡처 루프를 막지 않도록 하기 위해서다.
 
-**런타임 설정.** `silence_sec`는 3초에서 600초 사이로 제한하고 `settings` 테이블에 저장한다. 값을 바꾸면 다음 프레임부터 바로 적용된다.
+**런타임 설정.** `silence_sec`는 3초에서 600초, `max_session_sec`는 10초에서 600초 사이로 제한하고 `settings` 테이블에 저장한다. 값을 바꾸면 다음 프레임부터 바로 적용된다.
 
 ### 3.3 움직임 감지 (`motion_detector.py`)
 
@@ -161,7 +162,7 @@ FastAPI의 `lifespan` 컨텍스트에서 다음 순서로 기동한다.
 `_finalize_file()`의 동작은 코덱에 따라 다르다.
 
 - avc1이면 임시 파일의 이름만 바꾼다.
-- mp4v이면 `ffmpeg -c copy -movflags +faststart`로 컨테이너를 다시 만든다. 재인코딩은 하지 않는다. `+faststart`는 moov atom을 파일 앞으로 옮겨 브라우저가 전체를 받기 전에 재생을 시작할 수 있게 한다.
+- mp4v이면 `ffmpeg -c:v libx264 -pix_fmt yuv420p -movflags +faststart`로 H.264로 변환한다. mp4v(MPEG-4 Part 2)는 브라우저가 재생하지 못해서 컨테이너만 바꾸는 것으로는 부족하다. `+faststart`는 moov atom을 파일 앞으로 옮겨 브라우저가 전체를 받기 전에 재생을 시작할 수 있게 한다.
 - FFmpeg가 없거나 실패하면 임시 파일을 그대로 최종 파일로 쓴다.
 
 어느 경로든 최종 파일이 생기면 `recordings` 행에 종료 시각, 길이, 크기를 기록하고 `on_complete(final_path)` 콜백을 호출한다. 프레임이 한 장도 없으면 파일과 DB 행을 지운다.
@@ -211,7 +212,7 @@ SQLite를 WAL 모드로 쓴다. 캡처 루프, 녹화 스레드, REST 핸들러�
 
 **`stream.py`.** WebSocket 연결을 받으면 구독 큐를 만들고 큐에서 꺼낸 메시지를 JSON으로 보낸다. 5초 동안 프레임이 없으면 `{"ping": true}`를 보내 연결을 유지한다. 연결이 끊기면 `finally`에서 구독을 해제한다.
 
-**`recordings.py`.** 목록은 최종 mp4 파일이 실제로 존재하는 녹화만 반환한다. remux가 끝나지 않은 녹화는 자동으로 빠진다. 삭제는 본 파일, `_raw.mp4`, `_vlm.mp4`, DB 행, 연결된 로그를 함께 지운다.
+**`recordings.py`.** 목록은 최종 mp4 파일이 실제로 존재하는 녹화만 반환한다. 변환이 끝나지 않은 녹화는 자동으로 빠진다. 삭제는 본 파일, `_raw.mp4`, `_vlm.mp4`, DB 행, 연결된 로그를 함께 지운다.
 
 영상 스트리밍은 Range 요청을 직접 처리한다. `Range: bytes=start-end` 헤더를 파싱해서 해당 구간만 1MB 단위로 읽어 보내고 상태 코드 206과 `Content-Range`를 붙인다. 브라우저의 `<video>`는 탐색할 때 Range 요청을 보내므로 이 처리가 없으면 로그를 눌러 특정 시각으로 이동할 수 없다.
 
@@ -235,7 +236,7 @@ APScheduler의 `AsyncIOScheduler`로 매일 00:00에 `delete_old_recordings()`�
 |---|---|
 | asyncio 이벤트 루프 | 캡처 루프, WebSocket, REST, 스케줄러 |
 | 스레드 풀 | `VideoCapture.read()` |
-| 녹화 마무리 스레드 (녹화마다 1개) | remux, 전처리, VLM 요청, 로그 기록 |
+| 녹화 마무리 스레드 (녹화마다 1개) | H.264 변환, 전처리, VLM 요청, 로그 기록 |
 
 VLM 요청은 수 초에서 수십 초가 걸린다. 이 작업을 마무리 스레드 안에서 처리하므로 캡처 루프는 지연 없이 다음 세션을 녹화한다.
 
@@ -330,7 +331,7 @@ WebSocket 메시지의 base64 JPEG를 `<img>`의 `src`에 직접 넣는다. Reac
 
 왼쪽에 날짜 선택과 녹화 목록, 오른쪽에 플레이어와 구간 로그가 있다. 로그 페이지에서 넘어온 경우 마운트할 때 `playbackTarget`을 읽어 해당 녹화를 불러오고 시작 오프셋을 설정한다.
 
-`VideoPlayer`는 타임라인을 직접 그린다. 로그마다 `window_start`와 `window_end`를 영상 길이에 대한 비율로 바꿔 막대를 배치한다. 이상은 빨강, 정상은 파랑이다. 막대를 누르면 그 창의 시작으로 이동한다. 시작 오프셋은 `onLoadedMetadata`와 `useEffect` 양쪽에서 적용한다. 메타데이터가 로드되기 전에는 `currentTime`을 설정해도 반영되지 않기 때문이다.
+`VideoPlayer`는 타임라인을 직접 그린다. 로그마다 `window_start`와 `window_end`를 영상 길이에 대한 비율로 바꿔 막대를 배치한다. 이상은 빨강, 정상은 흐린 미색이다. 막대를 누르면 그 창의 시작으로 이동한다. 시작 오프셋은 `onLoadedMetadata`와 `useEffect` 양쪽에서 적용한다. 메타데이터가 로드되기 전에는 `currentTime`을 설정해도 반영되지 않기 때문이다.
 
 구간 로그 목록의 항목을 누르면 `startOffset`에 창 시작 + 0.001을 넣는다. 같은 항목을 다시 눌러도 값이 바뀌지 않으면 `useEffect`가 실행되지 않으므로 값을 조금 다르게 준다.
 
@@ -438,11 +439,11 @@ LLaMA-Factory의 sharegpt 멀티모달 형식으로 바꾼다. 사용자 메시�
 | GET | `/api/recordings/{id}` | 녹화 상세와 창 로그 |
 | GET | `/api/recordings/{id}/video` | 영상 스트리밍 (Range) |
 | DELETE | `/api/recordings/{id}` | 녹화, 로그, 부산물 삭제 |
-| GET | `/api/logs?period=&anomaly=&type=` | 로그 목록. 응답에 `anomaly_total` 포함 |
-| GET | `/api/logs/search?q=&period=&anomaly=&top_k=` | 자연어 검색. 각 로그에 `score` 포함 |
+| GET | `/api/logs?period=&anomaly=&type=` | 로그 목록. 녹화 1개당 1개(대표 창은 첫 이상 창, 없으면 첫 창). 각 로그에 `window_count`, `anomaly_count`, `anomaly_types`, 응답에 `anomaly_total` 포함 |
+| GET | `/api/logs/search?q=&period=&anomaly=&top_k=` | 자연어 검색. 녹화 1개당 유사도가 가장 높은 창 1개. 각 로그에 `score` 포함 |
 | GET | `/api/logs/{id}` | 로그 상세 |
 | GET | `/api/settings` | 현재 설정과 허용 범위 |
-| PUT | `/api/settings` | `{"silence_sec": 45}` |
+| PUT | `/api/settings` | `{"silence_sec": 45, "max_session_sec": 60}` (각 항목 선택) |
 
 로그 객체의 필드는 다음과 같다.
 
@@ -510,7 +511,7 @@ LLaMA-Factory의 sharegpt 멀티모달 형식으로 바꾼다. 사용자 메시�
 | objects_json | TEXT | JSON 배열 문자열 |
 | embedding | BLOB | float32 × 1024 |
 
-**settings**: `key`, `value` 쌍. 현재 `silence_sec` 하나를 쓴다.
+**settings**: `key`, `value` 쌍. 현재 `silence_sec`, `max_session_sec` 를 쓴다.
 
 인덱스는 `recordings(started_at)`, `motion_logs(detected_at)`, `motion_logs(is_anomaly)`에 있다.
 
@@ -526,6 +527,7 @@ LLaMA-Factory의 sharegpt 멀티모달 형식으로 바꾼다. 사용자 메시�
 | 백엔드 | `VLM_TIMEOUT` | 300 | 어댑터 응답 대기(초) |
 | 백엔드 | `VLM_WINDOW_SEC` | 없음 | 창 길이 지정(3~120) |
 | 백엔드 | `CAMERA_SOURCE` | 없음 | 입력 영상 경로 또는 스트림 URL |
+| 백엔드 | `CAMERA_LOOP` | `1` | `0` 이면 입력 영상을 한 번만 재생하고 마지막 프레임에서 멈춤 |
 | 어댑터 | `VLLM_URL` | `http://localhost:8002` | vLLM 주소 |
 | 어댑터 | `VLLM_MODEL` | 자동 | 모델 id |
 | 어댑터 | `VLLM_TIMEOUT` | 180 | vLLM 응답 대기(초) |
@@ -619,7 +621,7 @@ Space로 일시정지, S로 현재 화면 저장, Q로 종료한다.
 | 저해상도 입력에서 판정이 흔들림 | 320×240 입력이 전처리에서 160×120으로 줄어듦 | 축소 후 높이가 240 미만이면 축소하지 않음 |
 | `/api/logs/search`가 422를 반환 | `/{log_id}` 라우트가 먼저 매칭됨 | `/search`를 먼저 선언 |
 | 긴 창에서 사건을 놓침 | 60초 창은 학습 클립의 길이 분포(평균 17초)를 벗어남 | 기본 창 길이를 20초로 설정 |
-| 브라우저에서 녹화가 재생되지 않음 | mp4v 코덱은 브라우저가 지원하지 않는 경우가 있음 | avc1을 우선 시도하고 실패하면 FFmpeg로 remux |
+| 브라우저에서 녹화가 재생되지 않음 | mp4v 코덱은 브라우저가 지원하지 않는 경우가 있음 | avc1을 우선 시도하고 실패하면 FFmpeg로 H.264(libx264) 변환 |
 | 영상 탐색이 되지 않음 | Range 요청을 처리하지 않으면 `<video>`가 탐색하지 못함 | 206 부분 응답 구현 |
 | 파일 입력 반복 재생 시 거짓 움직임 | 마지막 프레임과 첫 프레임의 차이가 감지됨 | 되감을 때 감지기 초기화 |
 | 같은 구간 로그를 다시 눌러도 이동하지 않음 | 상태 값이 같아 `useEffect`가 실행되지 않음 | 오프셋에 0.001을 더해 값 변경 |
