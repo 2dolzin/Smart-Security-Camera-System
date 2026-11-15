@@ -4,7 +4,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 팀명 | SceneLog |
+| 팀명 | 곰눈 |
 | 팀원 학번 / 이름 | 32213627 이철진 · 32200536 김민성 · 32224085 정다원 (소프트웨어학과) |
 | GitHub | https://github.com/2dolzzin/scene_log |
 | 시연 영상 | https://youtu.be/J27XzlLYlww |
