@@ -29,6 +29,12 @@ CAMERA_INDEX        = 0
 # 마지막 프레임에서 멈춘다(같은 영상의 로그가 한 바퀴마다 다시 쌓이는 것을 막는다).
 CAMERA_SOURCE       = os.getenv("CAMERA_SOURCE", "").strip() or None
 CAMERA_LOOP         = os.getenv("CAMERA_LOOP", "1").strip() != "0"
+
+# 실시간 화면 전송 설정. 녹화와 분석에는 영향을 주지 않는다.
+# 느린 회선(SSH 터널 등)에서 화면이 끊기면 값을 낮춘다. 0 은 제한 없음(원본 그대로).
+STREAM_FPS          = float(os.getenv("STREAM_FPS", "0") or 0)       # 초당 전송 프레임 수 상한
+STREAM_WIDTH        = int(os.getenv("STREAM_WIDTH", "0") or 0)       # 전송 화면 너비(px) 상한
+STREAM_QUALITY      = int(os.getenv("STREAM_QUALITY", "75") or 75)   # JPEG 품질(1~100)
 FPS_TARGET          = 15
 FRAME_INTERVAL      = 1.0 / FPS_TARGET
 DEFAULT_SILENCE_SEC = 30.0          # 녹화 종료까지 무동작 대기 시간(초) 기본값
@@ -135,6 +141,7 @@ class CameraManager:
         self._subscribers:     Set[asyncio.Queue] = set()
         self._is_file_source   = False
         self._src_fps          = float(FPS_TARGET)     # 입력 영상 fps (파일 소스일 때 갱신)
+        self._last_stream_t    = 0.0                   # 마지막으로 실시간 프레임을 보낸 시각
         self.silence_sec       = DEFAULT_SILENCE_SEC   # 녹화 종료까지 무동작 대기(초)
         self.max_session_sec   = DEFAULT_MAX_SESSION_SEC  # 세션 최대 길이(초)
 
@@ -305,8 +312,15 @@ class CameraManager:
             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1,
         )
 
-        # 6) 브로드캐스트
-        _, buf = cv2.imencode(".jpg", display, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        # 6) 브로드캐스트 (STREAM_FPS 가 있으면 그 간격으로만 보낸다)
+        now = time.monotonic()
+        if STREAM_FPS > 0 and now - self._last_stream_t < 1.0 / STREAM_FPS - 0.005:
+            return
+        self._last_stream_t = now
+        if STREAM_WIDTH > 0 and display.shape[1] > STREAM_WIDTH:
+            h = round(display.shape[0] * STREAM_WIDTH / display.shape[1])
+            display = cv2.resize(display, (STREAM_WIDTH, h), interpolation=cv2.INTER_AREA)
+        _, buf = cv2.imencode(".jpg", display, [cv2.IMWRITE_JPEG_QUALITY, STREAM_QUALITY])
         jpg_b64 = base64.b64encode(buf.tobytes()).decode()
         self._latest_frame = buf.tobytes()
 

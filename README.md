@@ -1,14 +1,16 @@
-# VLM 구조화 로그 기반 지능형 CCTV 시스템
+# SceneLog — VLM 구조화 로그 기반 지능형 CCTV 시스템
+
+단국대학교 소프트웨어학과 2026 졸업작품 · 팀 SceneLog · 32213627 이철진, 32200536 김민성, 32224085 정다원
 
 CCTV 영상의 움직임 구간을 녹화하고, LoRA로 학습한 시각 언어 모델이 구간마다 **장소·객체·행동·이상 여부·이상 유형·요약**을 담은 한국어 JSON 로그를 만들어 저장하고 검색하는 시스템이다.
 
 | 자료 | 위치 |
 |---|---|
 | 개발 문서 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
-| 결과보고서 | [docs/REPORT.md](docs/REPORT.md) |
+| 결과보고서 | [PDF](docs/REPORT.pdf) · [docs/REPORT.md](docs/REPORT.md) |
 | AI 활용보고서 | [docs/AI_USAGE.md](docs/AI_USAGE.md) |
-| 시연 영상 | (링크 추가 예정) · 촬영·편집 안내는 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
-| 포스터 | [PDF](docs/poster/SceneLog_poster_90x140.pdf) · [PPTX](docs/poster/SceneLog_poster_90x140.pptx) |
+| 시연 영상 | https://youtu.be/J27XzlLYlww · 촬영 안내는 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) |
+| 포스터 | [PDF](docs/poster/SceneLog_poster_90x140.pdf) · [JPG](docs/poster/SceneLog_poster_90x140.jpg) · [PPTX](docs/poster/SceneLog_poster_90x140.pptx) |
 
 **목차**: [1. Introduction](#1-introduction) · [2. Background](#2-background) · [3. Methodology](#3-methodology) · [4. Results](#4-results) · [5. Discussion](#5-discussion) · [6. Reference](#6-reference) · [부록: 실행 방법](#부록-실행-방법)
 

@@ -5,6 +5,9 @@
 #   scripts/slurm/backend.sh                       # 카메라 소스 없이(로그·재생 화면만)
 #   scripts/slurm/backend.sh research/demo/ucf_demo.mp4   # 영상을 카메라 대신 한 번 재생
 #
+# 실시간 화면이 끊기면(집에서 SSH 터널로 볼 때 등) 전송량을 줄인다. 녹화·분석에는 영향이 없다.
+#   STREAM_FPS=12 STREAM_WIDTH=854 STREAM_QUALITY=60 scripts/slurm/backend.sh research/demo/ucf_demo.mp4
+#
 # 영상 경로를 주면 실행하는 순간 재생이 시작되고, 끝나면 마지막 프레임에서 멈춘다(CAMERA_LOOP=0).
 set -euo pipefail
 
@@ -23,4 +26,5 @@ exec srun --jobid="$JID" --overlap --pty bash -c "
   cd '$ROOT/client/backend' &&
   TZ='${TZ:-Asia/Seoul}' PATH='$ENV_BIN':\$PATH VLM_SERVER_URL=http://localhost:8010 \
   CAMERA_SOURCE='$SRC' CAMERA_LOOP=0 \
+  STREAM_FPS='${STREAM_FPS:-}' STREAM_WIDTH='${STREAM_WIDTH:-}' STREAM_QUALITY='${STREAM_QUALITY:-}' \
   exec ./venv/bin/uvicorn main:app --host 0.0.0.0 --port 8800"
