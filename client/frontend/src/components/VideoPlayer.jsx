@@ -87,7 +87,7 @@ export default function VideoPlayer({ recordingId, motionLogs = [], startOffset 
                   left: duration ? `${(start / duration) * 100}%` : '0%',
                   // 창 구간이 있으면 마커를 구간 길이만큼 늘림
                   ...(end != null && duration
-                    ? { width: `${Math.max(1.5, ((end - start) / duration) * 100)}%`, borderRadius: 4, transform: 'translateY(-50%)' }
+                    ? { width: `${Math.max(1.5, ((end - start) / duration) * 100)}%`, transform: 'translateY(-50%)' }
                     : {}),
                 }}
                 onClick={e => {
@@ -107,7 +107,7 @@ export default function VideoPlayer({ recordingId, motionLogs = [], startOffset 
       {/* 컨트롤 */}
       <div className="player-controls">
         <button className="ctrl-btn" onClick={togglePlay}>
-          {playing ? '⏸' : '▶'}
+          <svg viewBox="0 0 14 14">{playing ? <path d="M2 1h3.5v12H2zM8.5 1H12v12H8.5z" /> : <path d="M2.5 1v12l10-6z" />}</svg>
         </button>
         <div className="speed-group">
           {[0.5, 1, 2, 4].map(s => (

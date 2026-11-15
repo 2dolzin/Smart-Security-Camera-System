@@ -66,10 +66,10 @@ export default function LivePage() {
         <h1>실시간 모니터링</h1>
         <div className="live-badges">
           <span className={`badge ${connected ? 'badge-green' : 'badge-red'}`}>
-            {connected ? '● LIVE' : '○ 연결 끊김'}
+            {connected ? 'LIVE' : '연결 끊김'}
           </span>
           {motionDetected && (
-            <span className="badge badge-red badge-pulse">⚠ 움직임 감지</span>
+            <span className="badge badge-red badge-pulse">움직임 감지</span>
           )}
           <span className="badge badge-gray">{fps} FPS</span>
         </div>
@@ -89,7 +89,7 @@ export default function LivePage() {
       </div>
 
       <div className="live-info">
-        <span>🔴 영상은 자동으로 저장됩니다 (30일 보관)</span>
+        <span>영상은 자동으로 저장됩니다 (30일 보관)</span>
       </div>
     </div>
   )

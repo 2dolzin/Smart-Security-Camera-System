@@ -141,6 +141,11 @@ export default function MotionLogList() {
                     <span className="badge badge-normal">정상</span>
                   )}
                   {log.scene && <span className="badge badge-scene">{log.scene}</span>}
+                  {log.window_count > 1 && (
+                    <span className="badge badge-scene" title="이 녹화를 나눈 분석 구간 수">
+                      구간 {log.window_count}개{log.anomaly_count > 0 ? ` 중 이상 ${log.anomaly_count}` : ''}
+                    </span>
+                  )}
                   {log.score != null && <span className="badge badge-score">{(log.score * 100).toFixed(0)}%</span>}
                 </span>
                 <span className="log-desc">{log.summary || log.description || '움직임 감지됨'}</span>

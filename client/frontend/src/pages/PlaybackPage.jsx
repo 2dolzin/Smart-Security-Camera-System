@@ -128,7 +128,7 @@ export default function PlaybackPage() {
                         disabled={deletingId === rec.id}
                         onClick={e => handleDelete(rec, e)}
                       >
-                        {deletingId === rec.id ? '…' : '🗑'}
+                        {deletingId === rec.id ? '…' : '×'}
                       </button>
                     </div>
                     <div className="rec-item-meta">
