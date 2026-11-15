@@ -1,0 +1,29 @@
+{
+ "name": "ckpt_708",
+ "model": "ckpt_708",
+ "frames": "change",
+ "n": 798,
+ "parse_rate": 1.0,
+ "acc_parsed": 0.7243107769423559,
+ "acc_all": 0.7243107769423559,
+ "precision": 0.5187713310580204,
+ "recall": 0.658008658008658,
+ "f1": 0.5801526717557252,
+ "type_acc_on_anomaly": 0.2597402597402597,
+ "recall_per_type": {
+  "Abuse": 0.5,
+  "Arrest": 0.7272727272727273,
+  "Arson": 0.8888888888888888,
+  "Assault": 0.7777777777777778,
+  "Burglary": 0.7352941176470589,
+  "Explosion": 0.875,
+  "Fighting": 0.9,
+  "RoadAccidents": 0.6666666666666666,
+  "Robbery": 0.6,
+  "Shooting": 0.7037037037037037,
+  "Shoplifting": 0.25,
+  "Stealing": 0.8333333333333334,
+  "Vandalism": 0.875
+ },
+ "runtime_s": 185.03056120872498
+}

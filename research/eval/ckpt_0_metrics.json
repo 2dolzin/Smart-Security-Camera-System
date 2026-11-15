@@ -1,0 +1,29 @@
+{
+ "name": "ckpt_0",
+ "model": "Qwen/Qwen3-VL-8B-Instruct",
+ "frames": "change",
+ "n": 798,
+ "parse_rate": 0.9398496240601504,
+ "acc_parsed": 0.7573333333333333,
+ "acc_all": 0.7117794486215538,
+ "precision": 0.6033519553072626,
+ "recall": 0.4931506849315068,
+ "f1": 0.5427135678391959,
+ "type_acc_on_anomaly": 0.1689497716894977,
+ "recall_per_type": {
+  "Abuse": 0.5,
+  "Arrest": 0.5454545454545454,
+  "Arson": 0.5625,
+  "Assault": 0.6666666666666666,
+  "Burglary": 0.48484848484848486,
+  "Explosion": 0.8181818181818182,
+  "Fighting": 0.8,
+  "RoadAccidents": 0.5909090909090909,
+  "Robbery": 0.5555555555555556,
+  "Shooting": 0.7692307692307693,
+  "Shoplifting": 0.022222222222222223,
+  "Stealing": 0.16666666666666666,
+  "Vandalism": 0.5
+ },
+ "runtime_s": 212.84186935424805
+}

@@ -17,10 +17,11 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--name", required=True); ap.add_argument("--port", type=int, required=True)
 ap.add_argument("--frames", default="change", choices=["change", "uniform"])
 ap.add_argument("--workers", type=int, default=16)
+ap.add_argument("--model", default=None, help="서버에 모델이 여러 개일 때(LoRA 어댑터 등) 쓸 모델 이름")
 a = ap.parse_args()
 
 URL = f"http://localhost:{a.port}/v1/chat/completions"
-MODEL = requests.get(f"http://localhost:{a.port}/v1/models").json()["data"][0]["id"]
+MODEL = a.model or requests.get(f"http://localhost:{a.port}/v1/models").json()["data"][0]["id"]
 FR = Path("clips/frames"); OUT = Path("eval"); OUT.mkdir(exist_ok=True)
 
 INSTRUCTION = """다음은 CCTV 영상에서 시간순으로 추출한 프레임 8장이다. 아래 JSON 형식으로 로그를 작성하라. 화면에 보이는 것만 기술하고, 의도나 감정은 추측하지 않는다.
