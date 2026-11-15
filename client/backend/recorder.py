@@ -3,7 +3,7 @@ recorder.py - 이벤트 기반 녹화 모듈
 
 코덱 선택:
 1. OpenCV 로 avc1(H.264) 저장을 시도한다.
-2. avc1 을 쓸 수 없으면 mp4v 로 저장한 뒤 FFmpeg 로 컨테이너를 remux 한다 (-c copy, +faststart).
+2. avc1 을 쓸 수 없으면 mp4v 로 저장한 뒤 FFmpeg 로 H.264(libx264, +faststart)로 변환한다.
 3. FFmpeg 가 없으면 mp4v 파일을 그대로 최종 파일로 사용한다.
 
 녹화 시작/종료 시점은 camera.MotionSession 이 결정한다.
@@ -30,7 +30,7 @@ def _pick_fourcc() -> tuple[int, str]:
     """
     플랫폼에서 사용 가능한 코덱 선택.
     avc1 → H.264 직접 저장 (FFmpeg 불필요)
-    mp4v → MPEG-4, 이후 FFmpeg으로 remux 필요
+    mp4v → MPEG-4, 이후 FFmpeg으로 H.264 변환 필요
     """
     # avc1 지원 여부 확인 (임시 파일로 테스트)
     test_path = RECORDINGS_DIR / "_codec_test.mp4"
@@ -51,7 +51,7 @@ def _pick_fourcc() -> tuple[int, str]:
     finally:
         test_path.unlink(missing_ok=True)
 
-    print("[Recorder] 코덱: mp4v (FFmpeg remux 필요)")
+    print("[Recorder] 코덱: mp4v (FFmpeg H.264 변환 필요)")
     return cv2.VideoWriter_fourcc(*"mp4v"), "mp4v"
 
 
@@ -64,7 +64,7 @@ def _finalize_file(tmp_path: Path, final_path: Path,
                    on_complete: Optional[Callable[[Path], None]] = None):
     """
     백그라운드 스레드:
-    avc1이면 rename만, mp4v이면 FFmpeg remux 시도.
+    avc1이면 rename만, mp4v이면 FFmpeg H.264 변환.
     어떤 경우든 최종 파일이 생기도록 보장.
     최종 파일이 준비되면 on_complete(final_path) 콜백을 호출한다.
     """
@@ -94,17 +94,19 @@ def _finalize_file(tmp_path: Path, final_path: Path,
         _update_db()
         return
 
-    # ── mp4v: FFmpeg remux 시도 ──
-    # -movflags +faststart : moov atom을 앞으로 → 브라우저 스트리밍 가능
-    # -c copy              : 재인코딩 없이 컨테이너만 변환
+    # ── mp4v: FFmpeg 로 H.264 변환 ──
+    # mp4v(MPEG-4 Part 2)는 브라우저가 재생하지 못하므로 컨테이너만 바꾸는 것으로는 부족하다.
+    # -c:v libx264 -pix_fmt yuv420p : 브라우저 호환 H.264
+    # -movflags +faststart          : moov atom을 앞으로 → 브라우저 스트리밍 가능
     cmd = [
         "ffmpeg", "-y",
         "-i", str(tmp_path),
-        "-c", "copy",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-an",
         "-movflags", "+faststart",
         str(final_path),
     ]
-    print(f"[Recorder] FFmpeg remux: {tmp_path.name} → {final_path.name}")
+    print(f"[Recorder] FFmpeg H.264 변환: {tmp_path.name} → {final_path.name}")
     try:
         result = subprocess.run(cmd, capture_output=True, timeout=300)
         if result.returncode == 0 and final_path.exists() and final_path.stat().st_size > 0:
@@ -113,7 +115,7 @@ def _finalize_file(tmp_path: Path, final_path: Path,
             return
         else:
             err = result.stderr.decode(errors="replace")
-            print(f"[Recorder] FFmpeg remux 실패:\n{err}")
+            print(f"[Recorder] FFmpeg 변환 실패:\n{err}")
     except FileNotFoundError:
         print("[Recorder] FFmpeg 없음 — 임시 파일을 최종 파일로 사용")
     except subprocess.TimeoutExpired:
@@ -145,7 +147,12 @@ class Recorder:
     def _make_paths(self, dt: datetime) -> tuple[Path, Path]:
         date_dir = RECORDINGS_DIR / dt.strftime("%Y-%m-%d")
         date_dir.mkdir(parents=True, exist_ok=True)
-        stem  = dt.strftime("%H-%M-%S")
+        base  = dt.strftime("%H-%M-%S")
+        # 세션 분할로 같은 초에 녹화가 다시 시작될 수 있으므로 겹치면 -1, -2 를 붙인다.
+        stem, n = base, 0
+        while (date_dir / f"{stem}.mp4").exists() or (date_dir / f"{stem}_raw.mp4").exists():
+            n += 1
+            stem = f"{base}-{n}"
         final = date_dir / f"{stem}.mp4"
         tmp   = date_dir / f"{stem}_raw.mp4"
         return final, tmp

@@ -285,16 +285,8 @@ def _period_clause(period: str):
     return "replace(ml.detected_at, 'T', ' ') >= datetime('now', 'localtime', ?)", (f"-{days} days",)
 
 
-def get_motion_logs(period: str = "day", anomaly_only: bool = False, anomaly_type: str | None = None):
-    """
-    period: 'day' | 'week' | 'month'. anomaly_only=True 면 is_anomaly=1 만. 최신순 정렬.
-    """
+def _fetch_period_rows(period: str):
     where, params = _period_clause(period)
-    if anomaly_only:
-        where += " AND ml.is_anomaly = 1"
-    if anomaly_type:
-        where += " AND ml.anomaly_type = ?"
-        params = (*params, anomaly_type)
     conn = get_connection()
     rows = conn.execute(
         f"""SELECT ml.*, r.filepath, r.filename
@@ -305,27 +297,74 @@ def get_motion_logs(period: str = "day", anomaly_only: bool = False, anomaly_typ
         params,
     ).fetchall()
     conn.close()
-    return [_row_to_log(r) for r in rows]
+    return rows
+
+
+def _group_key(row):
+    # 녹화에 연결되지 않은 로그(recording_id 0/NULL)는 묶지 않고 각자 한 줄로 둔다.
+    rid = row["recording_id"]
+    return ("rec", rid) if rid else ("log", row["id"])
+
+
+def _window_stats(rows) -> dict:
+    """같은 녹화에 속한 창 로그들의 요약: 창 수, 이상 창 수, 이상 유형 목록(등장 순)."""
+    ordered = sorted(rows, key=lambda r: (r["window_start"] or 0.0, r["id"]))
+    types = []
+    for r in ordered:
+        if r["is_anomaly"] and r["anomaly_type"] and r["anomaly_type"] not in types:
+            types.append(r["anomaly_type"])
+    return {
+        "window_count": len(ordered),
+        "anomaly_count": sum(1 for r in ordered if r["is_anomaly"]),
+        "anomaly_types": types,
+    }
+
+
+def get_motion_logs(period: str = "day", anomaly_only: bool = False, anomaly_type: str | None = None):
+    """
+    녹화 1개당 로그 1개를 반환한다. 최신순 정렬.
+
+    모델은 녹화를 창(window) 단위로 분석해 창마다 행을 남기지만, 목록에서는 같은 녹화의 창들을
+    하나로 묶는다. 대표 창은 (유형 필터가 있으면 그 유형의) 첫 이상 창이고, 이상 창이 없으면 첫 창이다.
+    대표 창의 필드에 window_count, anomaly_count, anomaly_types 를 더해 반환한다.
+
+    period: 'day' | 'week' | 'month'. anomaly_only=True 면 이상 창이 하나라도 있는 녹화만.
+    """
+    groups: dict = {}
+    for r in _fetch_period_rows(period):
+        groups.setdefault(_group_key(r), []).append(r)
+
+    out = []
+    for rows in groups.values():
+        rows = sorted(rows, key=lambda r: (r["window_start"] or 0.0, r["id"]))
+        anomalous = [r for r in rows if r["is_anomaly"]]
+        if anomaly_type:
+            anomalous = [r for r in anomalous if r["anomaly_type"] == anomaly_type]
+            if not anomalous:
+                continue
+        elif anomaly_only and not anomalous:
+            continue
+        rep = anomalous[0] if anomalous else rows[0]
+        d = _row_to_log(rep)
+        d.update(_window_stats(rows))
+        out.append(d)
+    out.sort(key=lambda d: d["detected_at"], reverse=True)
+    return out
 
 
 def search_motion_logs(query_vec, period: str = "month", anomaly_only: bool = False, top_k: int = 20):
     """
     질의 임베딩과 로그 임베딩의 코사인 유사도가 높은 순으로 top_k 개를 반환한다.
-    각 결과에 score(유사도)를 포함한다.
+    녹화 1개당 유사도가 가장 높은 창 하나만 남기며, 각 결과에 score(유사도)와
+    window_count, anomaly_count, anomaly_types 를 포함한다.
     """
-    where, params = _period_clause(period)
-    where += " AND ml.embedding IS NOT NULL"
-    if anomaly_only:
-        where += " AND ml.is_anomaly = 1"
-    conn = get_connection()
-    rows = conn.execute(
-        f"""SELECT ml.*, r.filepath, r.filename
-            FROM motion_logs ml
-            LEFT JOIN recordings r ON ml.recording_id = r.id
-            WHERE {where}""",
-        params,
-    ).fetchall()
-    conn.close()
+    all_rows = _fetch_period_rows(period)
+    by_group: dict = {}
+    for r in all_rows:
+        by_group.setdefault(_group_key(r), []).append(r)
+
+    rows = [r for r in all_rows
+            if r["embedding"] is not None and (r["is_anomaly"] or not anomaly_only)]
     if not rows:
         return []
     q = np.asarray(query_vec, dtype=np.float32)
@@ -333,12 +372,19 @@ def search_motion_logs(query_vec, period: str = "month", anomaly_only: bool = Fa
     mat = np.stack([blob_to_embedding(r["embedding"]) for r in rows])
     mat = mat / (np.linalg.norm(mat, axis=1, keepdims=True) + 1e-8)
     sims = mat @ q
-    order = np.argsort(-sims)[:top_k]
-    out = []
-    for i in order:
-        d = _row_to_log(rows[int(i)])
+    out, seen = [], set()
+    for i in np.argsort(-sims):
+        row = rows[int(i)]
+        key = _group_key(row)
+        if key in seen:
+            continue
+        seen.add(key)
+        d = _row_to_log(row)
         d["score"] = round(float(sims[i]), 4)
+        d.update(_window_stats(by_group[key]))
         out.append(d)
+        if len(out) >= top_k:
+            break
     return out
 
 

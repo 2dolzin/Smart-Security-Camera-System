@@ -30,8 +30,10 @@ def list_logs(
 ):
     """
     로그 목록. period 에 따라 최근 1일 / 7일 / 30일 범위를 반환한다.
-    각 로그는 창(window) 단위이며 window_start/window_end(녹화 내 초), is_anomaly, anomaly_type,
-    scene, action, objects, summary 를 가진다.
+    녹화 1개당 로그 1개다. 같은 녹화의 창(window) 로그 가운데 첫 이상 창(없으면 첫 창)을 대표로 삼아
+    그 창의 window_start/window_end(녹화 내 초), is_anomaly, anomaly_type, scene, action, objects,
+    summary 를 반환하고, window_count / anomaly_count / anomaly_types 를 덧붙인다.
+    창별 로그 전체는 GET /api/recordings/{id} 의 motion_logs 에서 얻는다.
     """
     if type and type not in ANOMALY_TYPES:
         raise HTTPException(status_code=400, detail=f"type 은 {ANOMALY_TYPES} 중 하나")
@@ -49,6 +51,7 @@ def search_logs(
 ):
     """
     자연어 검색. 질의를 VLM 서버 /embed 로 임베딩한 뒤 DB 의 로그 임베딩과 유사도를 계산한다.
+    녹화 1개당 유사도가 가장 높은 창 하나만 결과에 남긴다.
     """
     if not VLM_SERVER_URL:
         raise HTTPException(status_code=503, detail="VLM_SERVER_URL 미설정 — 검색 불가")
